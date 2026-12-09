@@ -62,10 +62,14 @@ internal class DexMethodCache(
 }
 
 internal fun XposedModule.afterApplicationAttach(
+    classLoader: ClassLoader,
     tag: String = BuildConfig.APPLICATION_ID,
     action: (Context) -> Unit
 ) {
-    val tinkerApplicationClass = "com.tencent.tinker.loader.app.TinkerApplication".toClassOrNull()
+    // Resolve against the target app's class loader; the default one is the module's own,
+    // which never contains TinkerApplication.
+    val tinkerApplicationClass =
+        "com.tencent.tinker.loader.app.TinkerApplication".toClassOrNull(classLoader)
     val actionWrapper: (Context) -> Unit = { context ->
         runCatching { action(context) }.onFailure {
             log(Log.ERROR, tag, "Failed to execute afterApplicationAttach hook: ${it.message}")
@@ -77,13 +81,17 @@ internal fun XposedModule.afterApplicationAttach(
         ?: Application::class.resolve().firstMethod { name("onCreate") }.self
 
     hook(method).intercept { chain ->
+        // Proceed first: TinkerApplication.onBaseContextAttached loads any installed hot patch
+        // and swaps in its class loader. Hooks installed before that land on the original
+        // APK's classes, which the app no longer uses once a patch is active.
+        val result = chain.proceed()
         val context = if (useBaseContextAttached) {
             chain.args.firstOrNull() as? Context
         } else {
             chain.thisObject as? Context
         }
         context?.let(actionWrapper)
-        return@intercept chain.proceed()
+        return@intercept result
     }
 }
 
