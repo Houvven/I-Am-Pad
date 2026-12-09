@@ -30,6 +30,9 @@ class HookEntrance : XposedModule() {
 
     private var methodCache: DexMethodCache? = null
 
+    @Volatile
+    private var xhsCloudTypeIsPad = false
+
     @Suppress("SpellCheckingInspection")
     private val customWeWorkPackages = setOf(
         "com.airchina.wecompro",
@@ -189,10 +192,37 @@ class HookEntrance : XposedModule() {
                 val deviceTypeMethods = method { name("getDeviceType") }.map { it.self }
                 val savedDeviceTypeMethods = method { name("getSavedDeviceType") }.map { it.self }
                 val accurateModelMethods = method { name("getDeviceAccurateModel") }.map { it.self }
+                val cloudUpdateTimeMethods =
+                    method { name("getCloudDeviceTypeUpdateTime") }.map { it.self }
+                val updateCloudTypeMethods = method { name("updateCloudDeviceType") }.map { it.self }
 
-                hookAllToReturn(deviceTypeMethods, "pad")
+                // The lazy behind getDeviceType also copies the cached cloud type into
+                // device_type_monitor_config, which tracking, Sentry and the RN bridge read.
+                // Let it run so that copy follows the cloud type, and still report "pad".
+                deviceTypeMethods.forEach { method ->
+                    hook(method).intercept { chain ->
+                        xhsCloudTypeIsPad = chain.proceed() == "pad"
+                        "pad"
+                    }
+                }
                 hookAllToReturn(savedDeviceTypeMethods, "pad")
                 hookAllToReturn(accurateModelMethods, XHS_TARGET_MODEL)
+
+                // The splash screen refreshes the cloud type at most once a week. If the cached
+                // one is not "pad" (for example it was fetched before the module was active),
+                // report it as stale so it is fetched again with the spoofed model.
+                cloudUpdateTimeMethods.forEach { method ->
+                    hook(method).intercept { chain ->
+                        if (xhsCloudTypeIsPad) chain.proceed() else 0L
+                    }
+                }
+                updateCloudTypeMethods.forEach { method ->
+                    hook(method).intercept { chain ->
+                        val type = chain.args.firstOrNull()
+                        log(Log.INFO, TAG, "XHS cloud device type from server: $type")
+                        if (type == "pad") chain.proceed() else chain.proceed(arrayOf("pad"))
+                    }
+                }
 
                 log(
                     Log.INFO,
@@ -200,6 +230,8 @@ class HookEntrance : XposedModule() {
                     "Installed XHS pad hooks: getDeviceType=${deviceTypeMethods.size}, " +
                         "getSavedDeviceType=${savedDeviceTypeMethods.size}, " +
                         "getDeviceAccurateModel=${accurateModelMethods.size}, " +
+                        "getCloudDeviceTypeUpdateTime=${cloudUpdateTimeMethods.size}, " +
+                        "updateCloudDeviceType=${updateCloudTypeMethods.size}, " +
                         "model=$XHS_TARGET_MODEL"
                 )
             }
