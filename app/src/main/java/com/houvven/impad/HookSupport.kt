@@ -62,10 +62,14 @@ internal class DexMethodCache(
 }
 
 internal fun XposedModule.afterApplicationAttach(
+    classLoader: ClassLoader,
     tag: String = BuildConfig.APPLICATION_ID,
     action: (Context) -> Unit
 ) {
-    val tinkerApplicationClass = "com.tencent.tinker.loader.app.TinkerApplication".toClassOrNull()
+    // Resolve against the target app's class loader; the default one is the module's own,
+    // which never contains TinkerApplication.
+    val tinkerApplicationClass =
+        "com.tencent.tinker.loader.app.TinkerApplication".toClassOrNull(classLoader)
     val actionWrapper: (Context) -> Unit = { context ->
         runCatching { action(context) }.onFailure {
             log(Log.ERROR, tag, "Failed to execute afterApplicationAttach hook: ${it.message}")

@@ -53,11 +53,11 @@ class HookEntrance : XposedModule() {
         ),
         PackageRoute(
             match = { it.packageName.contains("com.tencent.mm") },
-            handle = { processWeChat() }
+            handle = { processWeChat(it.classLoader) }
         ),
         PackageRoute(
             match = { it.packageName.contains("com.tencent.wework") },
-            handle = { processWeWork() }
+            handle = { processWeWork(it.classLoader) }
         ),
         PackageRoute(
             match = { it.packageName.contains("com.xingin.xhs") },
@@ -65,11 +65,11 @@ class HookEntrance : XposedModule() {
         ),
         PackageRoute(
             match = ::isDingTalk,
-            handle = { processDingTalk() }
+            handle = { processDingTalk(it.classLoader) }
         ),
         PackageRoute(
             match = ::isCustomWeWork,
-            handle = { processCustomWeWork() }
+            handle = { processCustomWeWork(it.classLoader) }
         )
     )
 
@@ -92,7 +92,7 @@ class HookEntrance : XposedModule() {
         }
     }
 
-    private fun processWeChat() = afterApplicationAttach { context ->
+    private fun processWeChat(classLoader: ClassLoader) = afterApplicationAttach(classLoader) { context ->
         hookDexMethodToReturn("checkLoginAsPad_method", context, true) {
             findMethod {
                 excludePackages("android", "androidx", "com")
@@ -136,7 +136,7 @@ class HookEntrance : XposedModule() {
         }
     }
 
-    private fun processWeWork() = afterApplicationAttach { context ->
+    private fun processWeWork(classLoader: ClassLoader) = afterApplicationAttach(classLoader) { context ->
         hookAllToReturn(
             methods = "com.tencent.wework.foundation.impl.WeworkServiceImpl"
                 .toClass(context.classLoader)
@@ -149,7 +149,7 @@ class HookEntrance : XposedModule() {
         )
     }
 
-    private fun processDingTalk() = afterApplicationAttach { context ->
+    private fun processDingTalk(classLoader: ClassLoader) = afterApplicationAttach(classLoader) { context ->
         hookDexMethodToReturn("isMultiLoginFoldableDevice_method", context, true) {
             findMethod {
                 searchPackages("com.alibaba.android.dingtalkbase.foldable")
@@ -164,7 +164,7 @@ class HookEntrance : XposedModule() {
         }
     }
 
-    private fun processCustomWeWork() = afterApplicationAttach { context ->
+    private fun processCustomWeWork(classLoader: ClassLoader) = afterApplicationAttach(classLoader) { context ->
         hookDexMethodToReturn("isPadJudge_method", context, true) {
             findMethod {
                 matcher {
